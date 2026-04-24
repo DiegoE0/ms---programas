@@ -1,0 +1,54 @@
+version: "3.9"
+
+services:
+
+  # ── PostgreSQL ────────────────────────────────────────────────
+  db:
+    image: postgres:16-alpine
+    container_name: prg_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER:     postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB:       db_programas
+    ports:
+      - "5432:5432"
+    volumes:
+      - prg_postgres_data:/var/lib/postgresql/data
+      - ./db/init_schema.sql:/docker-entrypoint-initdb.d/01_schema.sql
+      - ./db/seed_data.sql:/docker-entrypoint-initdb.d/02_seed.sql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d db_programas"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ── ms-programas ──────────────────────────────────────────────
+  ms-programas:
+    build: .
+    container_name: ms_programas
+    restart: unless-stopped
+    ports:
+      - "8005:8005"
+    environment:
+      DATABASE_URL:          postgresql+asyncpg://postgres:postgres@db:5432/db_programas
+      JWT_SECRET_KEY:        cambia_esto_por_una_clave_segura_256bits
+      JWT_ALGORITHM:         HS256
+      JWT_EXPIRATION_MINUTES: 60
+      AES_SECRET_KEY:        clave_aes_de_32_bytes_exactamente!
+      SERVICE_NAME:          ms-programas
+      SERVICE_CODE:          PRG
+      PORT:                  8005
+      AUTH_SERVICE_URL:      http://ms-autenticacion:8001
+      ROLES_SERVICE_URL:     http://ms-roles:8002
+      USUARIOS_SERVICE_URL:  http://ms-usuarios:8003
+      AUDITORIA_SERVICE_URL: http://ms-auditoria:8004
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - .:/app
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8005 --reload
+
+volumes:
+  prg_postgres_data:
